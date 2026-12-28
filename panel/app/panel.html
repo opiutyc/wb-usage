@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>WorkBuddy 用量面板</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  body { user-select: none; -webkit-user-select: none; }
+  /* 折叠时：窗口很小（236×46），胶囊贴窗口右下 6px */
+  #wbu-wrap{position:fixed;right:6px;bottom:6px;z-index:2147483000;
+    font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:12px;line-height:1.55;color:#1d1d1f;user-select:none;-webkit-user-select:none;text-align:right}
+  /* 展开时：窗口 348 宽，胶囊在四角之一 */
+  body.expanded #wbu-wrap{right:0;bottom:8px}
+  body.expanded.topmode #wbu-wrap{top:8px;bottom:auto}
+  body.expanded.leftmode #wbu-wrap{right:auto;left:0}
+  #wbu-pill{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;
+    border-radius:15px;background:linear-gradient(155deg,rgba(255,255,255,.80) 0%,rgba(240,248,255,.72) 45%,rgba(210,232,255,.66) 100%);border:1px solid rgba(190,224,255,.58);border-top-color:rgba(255,255,255,.86);
+    box-shadow:0 2px 10px rgba(0,0,0,.14),inset 0 1.5px 0 rgba(255,255,255,.62),inset 0 -1px 0 rgba(255,255,255,.1);
+    cursor:pointer;white-space:nowrap;touch-action:none;transition:box-shadow .2s,transform .24s cubic-bezier(.2,.8,.3,1)}
+  #wbu-pill:active{transform:scale(.97)}
+  #wbu-pill:hover{box-shadow:0 3px 14px rgba(0,0,0,.18)}
+  #wbu-dot{width:6px;height:6px;border-radius:50%;background:#34c759;flex:none}
+  #wbu-dot.stale{background:#c7c7cc}
+  #wbu-bar{width:1px;height:11px;background:rgba(0,0,0,.12)}
+  #wbu-card{display:block;position:absolute;right:0;bottom:100%;width:308px;margin-bottom:8px;padding:0;border-radius:14px;
+    background:linear-gradient(155deg,rgba(255,255,255,.74) 0%,rgba(238,247,255,.66) 46%,rgba(206,231,255,.60) 100%);border:1px solid transparent;border-top-color:rgba(255,255,255,.08);text-align:left;
+    box-shadow:0 10px 34px rgba(0,0,0,.2),inset 0 1.5px 0 rgba(255,255,255,.62),inset 0 -1px 0 rgba(255,255,255,.1);
+    transform-origin:right bottom;
+    max-height:0;opacity:0;transform:translateY(6px);overflow:hidden;pointer-events:none;
+    transition:max-height .36s cubic-bezier(.3,.8,.3,1),opacity .22s ease,transform .3s cubic-bezier(.3,.8,.3,1)}
+  @keyframes wbu-pop{0%{opacity:0;transform:scale(.97);max-height:0;animation-timing-function:cubic-bezier(.08,.78,.24,1)}16%{opacity:1}40%{transform:scale(1.006);max-height:var(--wbu-maxh,600px);animation-timing-function:cubic-bezier(.45,0,.55,1)}62%{transform:scale(.9975);animation-timing-function:cubic-bezier(.45,0,.55,1)}80%{transform:scale(1.001);animation-timing-function:cubic-bezier(.45,0,.55,1)}100%{opacity:1;transform:none;max-height:var(--wbu-maxh,600px)}}
+  @keyframes wbu-w{0%{width:var(--wbu-pillw,120px)}100%{width:308px}}
+  @keyframes wbu-fade{0%{opacity:0}32%{opacity:0}100%{opacity:1}}
+  @keyframes wbu-close{0%{opacity:1;transform:none;max-height:var(--wbu-maxh,600px);width:308px}100%{opacity:0;transform:scale(.97);max-height:0;width:var(--wbu-pillw,120px)}}
+  @keyframes wbu-fadeout{0%{opacity:1}35%{opacity:0}100%{opacity:0}}
+  #wbu-wrap.leftedge #wbu-card{transform-origin:left bottom}
+  #wbu-wrap.flip #wbu-card{transform-origin:right top}
+  #wbu-wrap.flip.leftedge #wbu-card{transform-origin:left top}
+  #wbu-inner{padding:13px 26px 11px 15px;max-height:inherit;overflow:auto;scrollbar-width:none;-ms-overflow-style:none}
+  #wbu-wrap.animating #wbu-inner,#wbu-wrap.closing #wbu-inner{max-height:none;overflow:hidden}
+  #wbu-wrap.animating #wbu-card,#wbu-wrap.closing #wbu-card{display:flex;align-items:flex-start;justify-content:flex-end}
+  #wbu-wrap.animating.leftedge #wbu-card,#wbu-wrap.closing.leftedge #wbu-card{justify-content:flex-start}
+  #wbu-wrap.animating #wbu-inner,#wbu-wrap.closing #wbu-inner{flex:0 0 308px;width:308px;box-sizing:border-box}
+  #wbu-wrap.closing #wbu-inner{animation:wbu-fadeout .19s ease-in both}
+  #wbu-inner::-webkit-scrollbar{display:none;width:0;height:0}
+  #wbu-sb{display:none;position:absolute;right:5px;top:8px;bottom:8px;width:8px;border-radius:4px;background:rgba(0,0,0,.06)}
+  #wbu-sb.on{display:block}
+  #wbu-thumb{position:absolute;left:0;right:0;top:0;height:24px;border-radius:4px;background:rgba(0,0,0,.26)}
+  #wbu-thumb:hover{background:rgba(0,0,0,.42)}
+  #wbu-wrap.flip #wbu-card{top:100%;bottom:auto;margin-top:8px;margin-bottom:0;transform:translateY(-6px)}
+  #wbu-wrap.leftedge #wbu-card{right:auto;left:0}
+  #wbu-wrap.open #wbu-card{max-height:var(--wbu-maxh,600px);opacity:1;transform:none;pointer-events:auto;border-color:rgba(190,224,255,.55);border-top-color:rgba(255,255,255,.9)}
+  #wbu-wrap.open.animating #wbu-card{animation:wbu-pop .88s cubic-bezier(.25,.6,.35,1) both,wbu-w .26s cubic-bezier(.22,.6,.35,1) both}
+  #wbu-wrap.open.animating #wbu-inner{animation:wbu-fade .26s ease-out both}
+  #wbu-wrap.closing #wbu-card{animation:wbu-close .19s cubic-bezier(.4,0,.8,.5) both;pointer-events:none}
+  #wbu-wrap.flip.open #wbu-card{transform:none}
+  #wbu-head{display:flex;align-items:center;gap:4px;max-width:286px;margin-bottom:2px}
+  #wbu-title{flex:1;min-width:0;font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+  #wbu-pick{flex:none;cursor:pointer;color:#8a8a8e;font-size:12px;line-height:1;padding:3px 5px;border-radius:6px;text-align:center;min-width:16px}
+  #wbu-pick:hover{background:rgba(0,0,0,.07);color:#1d1d1f}
+  #wbu-pick.pinned{color:#0a84ff}
+  #wbu-sub{color:#6e6e73;font-size:11px;margin-bottom:9px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;max-width:286px;text-align:left}
+  #wbu-picker{display:none;margin:2px 0 4px}
+  .wbu-li{display:flex;justify-content:space-between;gap:8px;padding:4px 6px;border-radius:8px;cursor:pointer;text-align:left;line-height:1.5}
+  .wbu-li:hover{background:rgba(0,0,0,.06)}
+  .wbu-li.on{background:rgba(0,0,0,.1);font-weight:600}
+  .wbu-li .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .wbu-li .r{flex:none;color:#6e6e73;font-variant-numeric:tabular-nums;font-weight:400}
+  .wbu-li.auto{color:#55555a}
+  .wbu-sec{font-size:11px;color:#6e6e73;margin:9px 0 3px;padding-top:8px;text-align:left;border-top:1px solid rgba(0,0,0,.07)}
+  .wbu-sec.first{margin-top:0;padding-top:0;border-top:0}
+  .wbu-r{display:flex;justify-content:space-between;gap:10px;padding:2.5px 0;
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .wbu-r .k{color:#55555a}
+  .wbu-r .v b{font-weight:500}
+  .wbu-mut{color:#86868b}
+  @media (prefers-color-scheme:dark){
+    #wbu-pill,#wbu-card{background:linear-gradient(155deg,rgba(52,64,84,.94) 0%,rgba(32,44,62,.92) 55%,rgba(20,30,46,.92) 100%);border-color:rgba(120,170,255,.24);border-top-color:rgba(160,200,255,.42);color:#f2f2f7;box-shadow:0 10px 34px rgba(0,0,0,.5),inset 0 1.5px 0 rgba(255,255,255,.2),inset 0 -1px 0 rgba(255,255,255,.05)}
+    #wbu-wrap.open #wbu-card{border-color:rgba(120,170,255,.24);border-top-color:rgba(160,200,255,.42)}
+    #wbu-bar{background:rgba(255,255,255,.18)}
+    .wbu-sec{border-top-color:rgba(255,255,255,.09);color:#9a9aa0}
+    .wbu-r .k{color:#9a9aa0}
+    #wbu-sub{color:#8e8e93}
+    #wbu-pick{color:#9a9aa0}
+    #wbu-pick:hover{background:rgba(255,255,255,.12);color:#f2f2f7}
+    #wbu-pick.pinned{color:#64a8ff}
+    .wbu-li:hover{background:rgba(255,255,255,.08)}
+    .wbu-li.on{background:rgba(255,255,255,.14)}
+    .wbu-li.auto{color:#9a9aa0}
+    #wbu-pill:hover{box-shadow:0 3px 14px rgba(0,0,0,.5)}
+    #wbu-sb{background:rgba(255,255,255,.09)}
+    #wbu-thumb{background:rgba(255,255,255,.32)}
+    #wbu-thumb:hover{background:rgba(255,255,255,.5)}
+  }
+</style>
+</head>
+<body>
+<div id="wbu-wrap">
+  <div id="wbu-card">
+    <div id="wbu-inner">
+      <div id="wbu-head">
+        <div id="wbu-title">—</div>
+        <span id="wbu-pick" title="切换会话">▾</span>
+      </div>
+      <div id="wbu-sub">—</div>
+      <div id="wbu-picker"></div>
+      <div id="wbu-stats">
+        <div class="wbu-sec first">Token 用量</div>
+        <div class="wbu-r"><span class="k">总计</span><span class="v" id="wbu-total">—</span></div>
+        <div class="wbu-r"><span class="k">上下文</span><span class="v" id="wbu-ctx">—</span></div>
+        <div class="wbu-r"><span class="k">缓存命中</span><span class="v" id="wbu-rate">—</span></div>
+        <div class="wbu-r"><span class="k">未命中</span><span class="v" id="wbu-miss">—</span></div>
+        <div class="wbu-r"><span class="k">缓存读取</span><span class="v" id="wbu-cr">—</span></div>
+        <div class="wbu-r"><span class="k">输出</span><span class="v" id="wbu-out">—</span></div>
+        <div class="wbu-sec">会话统计（累计）</div>
+        <div class="wbu-r"><span class="k">首 token</span><span class="v" id="wbu-ttft">—</span></div>
+        <div class="wbu-r"><span class="k">输出速度</span><span class="v" id="wbu-tps">—</span></div>
+        <div class="wbu-r"><span class="k">模型用时</span><span class="v" id="wbu-mms">—</span></div>
+        <div class="wbu-r"><span class="k">工具用时</span><span class="v" id="wbu-tms">—</span></div>
+        <div class="wbu-r"><span class="k">轮次 / 步数</span><span class="v" id="wbu-turns">—</span></div>
+        <div class="wbu-sec">最新一轮</div>
+        <div class="wbu-r"><span class="k">首 token</span><span class="v" id="wbu-l-ttft">—</span></div>
+        <div class="wbu-r"><span class="k">输出速度</span><span class="v" id="wbu-l-tps">—</span></div>
+        <div class="wbu-r"><span class="k">模型用时</span><span class="v" id="wbu-l-dur">—</span></div>
+        <div class="wbu-r"><span class="k">输出</span><span class="v" id="wbu-l-out">—</span></div>
+        <div class="wbu-r"><span class="k">缓存读取</span><span class="v" id="wbu-l-cache">—</span></div>
+        <div class="wbu-r"><span class="k">调用次数</span><span class="v" id="wbu-l-n">—</span></div>
+        <div class="wbu-sec">最近调用 <span class="wbu-mut" id="wbu-cn"></span></div>
+        <div id="wbu-calls"></div>
+      </div>
+    </div>
+    <div id="wbu-sb"><div id="wbu-thumb"></div></div>
+  </div>
+  <div id="wbu-pill">
+    <i id="wbu-dot"></i>
+    <span id="wbu-p1">—</span>
+    <i id="wbu-bar"></i>
+    <span id="wbu-p2">—</span>
+    <i id="wbu-bar"></i>
+    <span id="wbu-p3">—</span>
+  </div>
+</div>
+<script>
+(function () {
+  var ipc = require('electron').ipcRenderer;
+
+  var wrap = document.getElementById('wbu-wrap');
+  var pill = document.getElementById('wbu-pill');
+  var pickBtn = document.getElementById('wbu-pick');
+  var pickerEl = document.getElementById('wbu-picker');
+  var statsEl = document.getElementById('wbu-stats');
+
+  function nf(n) {
+    n = n || 0;
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function k(n) {
+    n = n || 0;
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K';
+    return String(n);
+  }
+  function dur(ms) {
+    ms = Math.max(0, Math.round(ms || 0));
+    if (ms < 1000) return ms + 'ms';
+    var s = ms / 1000;
+    if (s < 60) return s.toFixed(1) + 's';
+    return Math.floor(s / 60) + 'm' + Math.round(s % 60) + 's';
+  }
+  function hhmm(ts) {
+    var d = new Date((ts || 0) * 1000);
+    function p(x) { return String(x).padStart(2, '0'); }
+    return p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function pct(v) { return (Number(v) || 0).toFixed(2); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function setV(id, html) {
+    var el = document.getElementById(id);
+    if (el) el.innerHTML = html;
+  }
+
+  // ---------- 自定义滚动条 ----------
+  function updateScrollbar() {
+    var inner = document.getElementById('wbu-inner');
+    var sb = document.getElementById('wbu-sb');
+    var th = document.getElementById('wbu-thumb');
+    if (!inner || !sb || !th) return;
+    var sc = inner.scrollHeight;
+    var ch = inner.clientHeight;
+    if (sc <= ch + 1 || ch <= 0 || !wrap.classList.contains('open') || wrap.classList.contains('animating') || wrap.classList.contains('closing')) {
+      sb.classList.remove('on');
+      return;
+    }
+    sb.classList.add('on');
+    var trackH = sb.clientHeight;
+    var h = Math.max(22, Math.round((trackH * ch) / sc));
+    var maxTop = Math.max(0, trackH - h);
+    var maxScroll = sc - ch;
+    var top = maxScroll > 0 ? Math.round((inner.scrollTop / maxScroll) * maxTop) : 0;
+    th.style.height = h + 'px';
+    th.style.top = Math.min(Math.max(0, top), maxTop) + 'px';
+  }
+
+  function setupScrollbar() {
+    var inner = document.getElementById('wbu-inner');
+    var sb = document.getElementById('wbu-sb');
+    var th = document.getElementById('wbu-thumb');
+    var st = null;
+    var onMove = function (e) {
+      if (!st) return;
+      var top = Math.min(Math.max(0, st.top + (e.clientY - st.y)), st.maxTop);
+      var frac = st.maxTop > 0 ? top / st.maxTop : 0;
+      inner.scrollTop = frac * (inner.scrollHeight - inner.clientHeight);
+    };
+    var onUp = function () {
+      st = null;
+      document.removeEventListener('pointermove', onMove, true);
+      document.removeEventListener('pointerup', onUp, true);
+      document.removeEventListener('pointercancel', onUp, true);
+    };
+    th.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var tr = sb.getBoundingClientRect();
+      var hr = th.getBoundingClientRect();
+      st = { y: e.clientY, top: hr.top - tr.top, maxTop: Math.max(1, tr.height - hr.height) };
+      document.addEventListener('pointermove', onMove, true);
+      document.addEventListener('pointerup', onUp, true);
+      document.addEventListener('pointercancel', onUp, true);
+    });
+    sb.addEventListener('pointerdown', function (e) {
+      if (e.target === th || e.button !== 0) return;
+      var tr = sb.getBoundingClientRect();
+      var hr = th.getBoundingClientRect();
+      var frac = Math.min(1, Math.max(0, (e.clientY - tr.top - hr.height / 2) / Math.max(1, tr.height - hr.height)));
+      inner.scrollTop = frac * (inner.scrollHeight - inner.clientHeight);
+      updateScrollbar();
+    });
+    inner.addEventListener('scroll', updateScrollbar);
+    document.getElementById('wbu-card').addEventListener('transitionend', function (e) {
+      if (e.propertyName === 'max-height') updateScrollbar();
+    });
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(function () { updateScrollbar(); });
+      ro.observe(inner);
+    }
+  }
+
+  // ---------- 会话选择（固定查看任意历史会话）----------
+  var selId = null;
+  var picking = false;
+
+  function applyPickerView() {
+    pickerEl.style.display = picking ? 'block' : 'none';
+    statsEl.style.display = picking ? 'none' : 'block';
+    pickBtn.textContent = picking ? '▴' : '▾';
+    pickBtn.classList.toggle('pinned', !!selId);
+  }
+
+  function renderPicker() {
+    var list = window.__wbConvs || [];
+    var html = '<div class="wbu-li auto' + (selId ? '' : ' on') + '" data-id=""><span class="t">自动跟随当前会话</span></div>';
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      html += '<div class="wbu-li' + (selId === c.id ? ' on' : '') + '" data-id="' + esc(c.id) + '">' +
+        '<span class="t">' + esc(c.t || '(未命名会话)') + '</span>' +
+        '<span class="r">' + (Number(c.rate) || 0).toFixed(1) + '%</span></div>';
+    }
+    pickerEl.innerHTML = html;
+  }
+
+  pickBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    picking = !picking;
+    if (picking) renderPicker();
+    applyPickerView();
+    updateScrollbar();
+  }, true);
+
+  pickerEl.addEventListener('click', function (e) {
+    var li = e.target && e.target.closest ? e.target.closest('.wbu-li') : null;
+    if (!li) return;
+    var id = li.getAttribute('data-id') || '';
+    selId = id || null;
+    picking = false;
+    applyPickerView();
+    lastSig = '';
+    renderNow();
+    updateScrollbar();
+  }, true);
+
+  // ---------- 布局变量 ----------
+  function layoutVars() {
+    var expanded = document.body.classList.contains('expanded');
+    var topmode = expanded && document.body.classList.contains('topmode');
+    var leftmode = expanded && document.body.classList.contains('leftmode');
+    var pr = pill.getBoundingClientRect();
+    wrap.style.setProperty('--wbu-pillw', Math.round(pr.width) + 'px');
+    wrap.classList.toggle('flip', topmode);
+    wrap.classList.toggle('leftedge', leftmode);
+    var above = pr.top - 12;
+    var below = (window.innerHeight || 800) - pr.bottom - 12;
+    wrap.style.setProperty('--wbu-maxh', (expanded ? Math.max(120, topmode ? below : above) : 600) + 'px');
+  }
+
+  // ---------- 展开 / 收起 ----------
+  function openPanel() {
+    if (window.__wbOpen || window.__wbBusy) return;
+    window.__wbBusy = true;
+    pickBtn.classList.remove('pinned');
+    var r = pill.getBoundingClientRect();
+    wrap.style.visibility = 'hidden';
+    ipc.invoke('expand', { pill: { left: r.left, top: r.top, width: r.width, height: r.height } }).then(function (mode) {
+      window.__wbBusy = false;
+      document.body.classList.add('expanded');
+      document.body.classList.toggle('topmode', !!(mode && mode.top));
+      document.body.classList.toggle('leftmode', !!(mode && mode.left));
+      wrap.classList.remove('closing');
+      clearTimeout(wrap.__wbAnimT);
+      clearTimeout(wrap.__wbCloseT);
+      requestAnimationFrame(function () {
+        layoutVars();
+        wrap.style.visibility = '';
+        wrap.classList.add('animating');
+        wrap.classList.add('open');
+        window.__wbOpen = true;
+        window.__wbAnimUntil = Date.now() + 880;
+        lastSig = '';
+        renderNow();
+        updateScrollbar();
+        wrap.__wbAnimT = setTimeout(function () {
+          wrap.classList.remove('animating');
+          window.__wbAnimUntil = 0;
+          renderNow();
+          updateScrollbar();
+        }, 890);
+      });
+    }).catch(function () {
+      window.__wbBusy = false;
+      wrap.style.visibility = '';
+    });
+  }
+
+  function closePanel() {
+    if (!window.__wbOpen || window.__wbBusy) return;
+    window.__wbBusy = true;
+    ipc.send('rgnclear');
+    lastRgnSig = '';
+    wrap.classList.remove('open');
+    wrap.classList.add('closing');
+    window.__wbOpen = false;
+    window.__wbAnimUntil = Date.now() + 240;
+    clearTimeout(wrap.__wbAnimT);
+    clearTimeout(wrap.__wbCloseT);
+    wrap.__wbCloseT = setTimeout(function () {
+      wrap.classList.remove('closing');
+      window.__wbAnimUntil = 0;
+      var r = pill.getBoundingClientRect();
+      ipc.invoke('collapse', { pill: { left: r.left, top: r.top, width: r.width, height: r.height } }).then(function () {
+        window.__wbBusy = false;
+        document.body.classList.remove('expanded', 'topmode', 'leftmode');
+        picking = false;
+        applyPickerView();
+        lastSig = '';
+        renderNow();
+        updateScrollbar();
+        lastRgnSig = '';
+        pushRgn(); // 收起时主进程清过窗口区域，这里补发折叠态的胶囊区域
+      }).catch(function () { window.__wbBusy = false; });
+    }, 230);
+  }
+
+  // 诊断日志：点不动时能看出是没收到按下、还是 busy/open 状态卡住
+  // 同时检测"按下被吞"：胶囊上只收到 pointerup、没有对应的 pointerdown（Chromium 偶发输入状态卡死）
+  var lastPd = 0;
+  var lastAnyPd = 0;
+  document.addEventListener('pointerdown', function () { lastAnyPd = Date.now(); }, true);
+  pill.addEventListener('pointerdown', function (e) { lastPd = Date.now(); ipc.send('dbg', 'pd btn=' + e.button); }, true);
+  pill.addEventListener('pointerup', function (e) {
+    ipc.send('dbg', 'pu');
+    if (!lastPd && !(lastAnyPd && Date.now() - lastAnyPd < 3000)) {
+      ipc.send('deadclick', { open: !!window.__wbOpen, busy: !!window.__wbBusy, drag: !!window.__wbDragging, x: Math.round(e.clientX), y: Math.round(e.clientY) });
+    }
+    lastPd = 0;
+  }, true);
+  pill.addEventListener('click', function (e) {
+    e.stopPropagation();
+    ipc.send('dbg', 'click drag=' + !!window.__wbDragging + ' busy=' + !!window.__wbBusy + ' open=' + !!window.__wbOpen + ' cls=' + wrap.className + ' body=' + document.body.className);
+    if (window.__wbDragging) { window.__wbDragging = false; return; }
+    if (wrap.classList.contains('open')) closePanel(); else openPanel();
+  }, true);
+
+  // ---------- 拖拽：折叠状态下移动窗口 ----------
+  (function setupDrag() {
+    var down = null;
+    var started = false;
+    pill.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 || window.__wbBusy) return;
+      down = { x: e.clientX, y: e.clientY };
+      started = false;
+    });
+    document.addEventListener('pointermove', function (e) {
+      if (!down) return;
+      if (!started && Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) >= 5) {
+        started = true;
+        window.__wbDragging = true;
+        var r0 = pill.getBoundingClientRect();
+        ipc.send('drag-start', { left: r0.left, top: r0.top, width: r0.width, height: r0.height });
+      }
+    }, true);
+    var end = function () {
+      if (!down) return;
+      down = null;
+      if (started) {
+        started = false;
+        var r = pill.getBoundingClientRect();
+        ipc.send('drag-end', { left: r.left, top: r.top, width: r.width, height: r.height });
+        setTimeout(function () { window.__wbDragging = false; }, 100);
+      }
+    };
+    document.addEventListener('pointerup', end, true);
+    document.addEventListener('pointercancel', end, true);
+    pill.addEventListener('dblclick', function (e) {
+      e.stopPropagation();
+      ipc.send('reset-pos');
+    }, true);
+    pill.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      ipc.send('menu');
+    });
+  })();
+
+  // ---------- 窗口形状：把卡片/胶囊的实际矩形发给主进程 ----------
+  // 主进程用 SetWindowRgn 把窗口裁成"卡片 ∪ 胶囊"的形状：
+  //   1) Win10 的矩形背景模糊只留在卡片和胶囊上，顶边 8px、缝隙、左下角和圆角外不再漏模糊框
+  //   2) 区域之外的鼠标点击自然穿透到下面的窗口（不再用 setIgnoreMouseEvents 的转发）
+  // 折叠态也发（只有胶囊），这样胶囊能直接点中，窗口其余透明部分不挡鼠标。
+  var lastRgnSig = '';
+  var lastRgnT = 0;
+  function pushRgn() {
+    if (wrap.classList.contains('closing')) return;
+    var expanded = document.body.classList.contains('expanded');
+    var p = pill.getBoundingClientRect();
+    if (p.width < 2) return;
+    var c = null;
+    if (expanded) {
+      var cb = document.getElementById('wbu-card').getBoundingClientRect();
+      if (cb.width >= 2 && cb.height >= 2) c = cb;
+    }
+    var sig = (c ? [c.left, c.top, c.right, c.bottom].join(',') : '-') + '|' +
+      [p.left, p.top, p.right, p.bottom].join(',');
+    if (sig === lastRgnSig) return;
+    lastRgnSig = sig;
+    ipc.send('rgn', {
+      card: c ? [c.left, c.top, c.right, c.bottom] : null,
+      pill: [p.left, p.top, p.right, p.bottom]
+    });
+  }
+  function rgnLoop() {
+    requestAnimationFrame(rgnLoop);
+    var now = Date.now();
+    var anim = wrap.classList.contains('animating');
+    if (now - lastRgnT < (anim ? 16 : 120)) return;
+    lastRgnT = now;
+    pushRgn();
+  }
+  requestAnimationFrame(rgnLoop);
+
+  // ---------- 渲染 ----------
+  var lastSig = '';
+
+  function pickConv() {
+    var list = window.__wbConvs || [];
+    if (!list.length) return null;
+    if (selId) {
+      for (var i = 0; i < list.length; i++) if (list[i].id === selId) return list[i];
+    }
+    var fid = window.__wbFocus;
+    if (fid) {
+      for (var j = 0; j < list.length; j++) if (list[j].id === fid) return list[j];
+    }
+    return list[0];
+  }
+
+  function renderNow() {
+    layoutVars();
+    if (window.__wbAnimUntil && Date.now() < window.__wbAnimUntil) {
+      window.__wbPendingRender = true;
+      return;
+    }
+
+    var d = pickConv();
+    var now = window.__wbNow || 0;
+    var dot = document.getElementById('wbu-dot');
+    if (!d) {
+      setV('wbu-p1', '—'); setV('wbu-p2', '—'); setV('wbu-p3', '—');
+      if (dot) dot.className = 'stale';
+      setV('wbu-title', '等待数据');
+      setV('wbu-sub', '还没有会话记录');
+      return;
+    }
+    if (dot) dot.className = (Date.now() / 1000 - now) < 600 ? '' : 'stale';
+
+    var sig = JSON.stringify(d);
+    if (sig === lastSig) return;
+    lastSig = sig;
+
+    setV('wbu-p1', pct(d.rate) + '%');
+    setV('wbu-p2', d.ttft ? (d.ttft / 1000).toFixed(1) + 's' : '—');
+    setV('wbu-p3', d.tps ? Math.round(d.tps) + ' t/s' : '—');
+    setV('wbu-title', esc(d.t || '(未命名会话)'));
+    setV('wbu-sub', esc(d.m || '') + (d.steps ? ' · ' + d.steps + ' 步' : ''));
+    setV('wbu-total', nf(d.total) + ' <span class="wbu-mut">tok</span>');
+    setV('wbu-ctx', k(d.ctx) + ' / ' + k(d.lim) +
+      ' <span class="wbu-mut">· ' + (d.lim ? (d.ctx / d.lim * 100).toFixed(1) : '0.0') + '%</span>');
+    setV('wbu-rate', pct(d.rate) + '%');
+    setV('wbu-miss', nf(d.miss) + ' <span class="wbu-mut">tok</span>');
+    setV('wbu-cr', nf(d.cr) + ' <span class="wbu-mut">tok</span>');
+    setV('wbu-out', nf(d.out) + ' <span class="wbu-mut">tok</span>' +
+      (d.think ? ' <span class="wbu-mut">（推理 ' + nf(d.think) + '）</span>' : ''));
+    setV('wbu-turns', '<b>' + (d.rounds || 0) + '</b> 轮 <b>' + (d.steps || 0) + '</b> 步');
+    setV('wbu-mms', dur(d.mms));
+    setV('wbu-tms', dur(d.tms));
+    setV('wbu-ttft', d.ttft ? (d.ttft / 1000).toFixed(2) + ' 秒' : '—');
+    setV('wbu-tps', d.tps ? Math.round(d.tps) + ' <span class="wbu-mut">tok/s</span>' : '—');
+
+    var calls = d.calls || [];
+    var last = d.lr || null;
+    if (last) {
+      setV('wbu-l-ttft', last.ttft ? (last.ttft / 1000).toFixed(2) + ' 秒' : '—');
+      setV('wbu-l-tps', last.tps ? Math.round(last.tps) + ' <span class="wbu-mut">tok/s</span>' : '—');
+      setV('wbu-l-dur', dur(last.dur));
+      setV('wbu-l-out', nf(last.out) + ' <span class="wbu-mut">tok</span>');
+      setV('wbu-l-cache', k(last.cache) + ' <span class="wbu-mut">tok</span>');
+      setV('wbu-l-n', last.n + ' 次');
+    } else {
+      setV('wbu-l-ttft', '—'); setV('wbu-l-tps', '—'); setV('wbu-l-dur', '—');
+      setV('wbu-l-out', '—'); setV('wbu-l-cache', '—'); setV('wbu-l-n', '—');
+    }
+
+    var show = calls.slice(0, 3);
+    setV('wbu-cn', show.length ? '（近 ' + show.length + ' 次）' : '');
+    var html = '';
+    for (var i = 0; i < show.length; i++) {
+      var c = show[i];
+      html += '<div class="wbu-r"><span class="k">' + hhmm(c.ts) + '</span>' +
+        '<span class="v">' + (c.ttft ? (c.ttft / 1000).toFixed(1) + 's' : '—') +
+        ' <span class="wbu-mut">·</span> ' + nf(c.out) +
+        ' <span class="wbu-mut">·</span> ' + k(c.cache) + '</span></div>';
+    }
+    setV('wbu-calls', html || '<div class="wbu-r"><span class="k">暂无</span><span class="v"></span></div>');
+    updateScrollbar();
+  }
+
+  window.__wbUsageSet = function (payload) {
+    window.__wbConvs = (payload && payload.convs) || [];
+    window.__wbNow = (payload && payload.now) || 0;
+    window.__wbFocus = (payload && payload.focus) || '';
+    if (picking) renderPicker();
+    renderNow();
+  };
+
+  ipc.on('state', function (e, payload) { window.__wbUsageSet(payload); });
+  ipc.on('anchor', function (e, a) {
+    if (!a) return;
+    if (a.reset) {
+      wrap.classList.remove('open', 'animating', 'closing');
+      window.__wbOpen = false;
+      window.__wbAnimUntil = 0;
+      document.body.classList.remove('expanded', 'topmode', 'leftmode');
+      picking = false;
+      applyPickerView();
+      lastSig = '';
+      renderNow();
+      updateScrollbar();
+      return;
+    }
+    if (typeof a.top === 'boolean') {
+      document.body.classList.toggle('topmode', !!a.top);
+      document.body.classList.toggle('leftmode', !!a.left);
+      lastSig = '';
+      renderNow();
+      updateScrollbar();
+    }
+  });
+
+  setupScrollbar();
+  applyPickerView();
+  renderNow();
+  // 展开态拖动时窗口会随位置改方向/改高度：窗口尺寸一变就重算布局变量、滚动条和模糊区域
+  window.addEventListener('resize', function () {
+    layoutVars();
+    pushRgn();
+    updateScrollbar();
+  });
+})();
+</script>
+</body>
+</html>

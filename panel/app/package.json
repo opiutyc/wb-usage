@@ -1,0 +1,6 @@
+{
+  "name": "wb-usage-panel",
+  "version": "1.0.0",
+  "description": "WorkBuddy token usage floating panel (desktop widget)",
+  "main": "main.js"
+}
