@@ -56,6 +56,7 @@ panel/runtime/WorkBuddy-app.exe  ← setup.ps1 从本机 WorkBuddy 复制并打�
 wb-usage/
 ├─ engine.js                 日志解析与聚合
 ├─ setup.ps1                 安装 / 更新：复制运行时、打补丁、部署 app、写自启项
+├─ watchdog.vbs              可选看门狗：面板不在就静默拉起（配合每 10 分钟的计划任务）
 ├─ tools/disable_fuses.py    关闭两个 asar 校验 fuse
 ├─ panel/
 │  ├─ app/                   面板源码（main.js / panel.html / package.json）
@@ -72,7 +73,7 @@ wb-usage/
 
 - Windows 10 / 11
 - 本机装有 WorkBuddy 桌面版（开发与测试用的是 **5.14.1**；从 `versions/<ver>/` 目录复制 `WorkBuddy-app.exe` 等运行时文件）
-- Python 3 在 PATH 上（`blurwin.py` / `fgwatch.py` 以及 fuse 补丁都用它）
+- Python 3（`blurwin.py` / `fgwatch.py` 以及 fuse 补丁都用它；主进程会在 PATH、WorkBuddy 自带解释器 `~/.workbuddy/binaries/python/versions/*/python.exe`、常见 Python 安装目录里自动找，也可用 `WB_PANEL_PYTHON` 指定）
 
 ```powershell
 git clone https://github.com/opiutyc/wb-usage.git
@@ -90,6 +91,16 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 其它开关：`-Force` 重拷运行时；`-NoAutostart` 不写自启；`-NoLaunch` 只部署不启动；`-WorkBuddyDir` 手动指定源目录。
 
 **改了 `panel/app` 之后**：右键胶囊退出面板，再跑一次 `setup.ps1`（已存在运行时会自动跳过复制，只重新部署 app）。
+
+### 看门狗（可选）
+
+WorkBuddy 原地更新时会清理同名进程（面板运行时也叫 `WorkBuddy-app.exe`），而登录自启不会在更新后立刻重跑。可以加一条每 10 分钟运行的计划任务，面板不在就把它拉起来：
+
+```powershell
+schtasks /Create /F /SC MINUTE /MO 10 /TN "wb-usage-watchdog" /TR "wscript.exe \"<仓库绝对路径>\watchdog.vbs\""
+```
+
+`watchdog.vbs` 只按完整路径核对 `panel\runtime\WorkBuddy-app.exe` 是否在跑，不在就隐藏启动，不做别的。
 
 > `panel/runtime` 是 WorkBuddy 的 Electron 运行时副本，版权不属于本项目，**不在仓库里**，也不要再分发。
 

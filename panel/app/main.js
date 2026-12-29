@@ -78,10 +78,45 @@ function saveState(st) {
 // 裁成"卡片 ∪ 胶囊"的形状（页面每帧把卡片/胶囊的矩形发过来），顶边缝隙和圆角外不再漏模糊。
 let blurProc = null;
 
+// ---------- Python 解释器定位 ----------
+// 从计划任务等"干净"环境启动时，PATH 里往往只有 WindowsApps 的 python 占位符（或干脆没有），
+// spawn('python') 会静默失败，模糊/前台监视助手都起不来。这里按优先级找真实解释器，
+// 也可用环境变量 WB_PANEL_PYTHON 显式指定。
+let PY_EXE = null;
+function resolvePython() {
+  if (PY_EXE) return PY_EXE;
+  if (process.env.WB_PANEL_PYTHON && fs.existsSync(process.env.WB_PANEL_PYTHON)) return (PY_EXE = process.env.WB_PANEL_PYTHON);
+  const cands = [];
+  const pushFrom = (base, tail) => {
+    try {
+      for (const name of fs.readdirSync(base).sort().reverse()) {
+        const p = path.join(base, name, tail);
+        if (fs.existsSync(p)) cands.push(p);
+      }
+    } catch (e) {}
+  };
+  const local = process.env.LOCALAPPDATA || '';
+  const pf = process.env.ProgramFiles || 'C:\\Program Files';
+  pushFrom(path.join(os.homedir(), '.workbuddy', 'binaries', 'python', 'versions'), 'python.exe');
+  pushFrom(path.join(local, 'Programs', 'Python'), 'python.exe');
+  for (const base of ['C:\\', pf]) {
+    try {
+      for (const name of fs.readdirSync(base).sort().reverse()) {
+        if (/^Python3/i.test(name)) {
+          const p = path.join(base, name, 'python.exe');
+          if (fs.existsSync(p)) cands.push(p);
+        }
+      }
+    } catch (e) {}
+  }
+  PY_EXE = cands[0] || 'python';
+  return PY_EXE;
+}
+
 function startBlurHelper() {
   if (!fs.existsSync(BLUR_PY)) { log('blur helper missing'); return; }
   try {
-    blurProc = spawn('python', ['-u', BLUR_PY, '--daemon'], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+    blurProc = spawn(resolvePython(), ['-u', BLUR_PY, '--daemon'], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
     blurProc.stderr.on('data', (d) => log('blur helper err', String(d).trim().slice(0, 200)));
     blurProc.on('error', (e) => { log('blur helper spawn err', e && e.message); blurProc = null; });
     blurProc.on('exit', () => { blurProc = null; });
@@ -232,7 +267,7 @@ function maybeHideAfterDrag() {
 function startFgWatch() {
   if (!fs.existsSync(FG_PY)) { log('fgwatch missing'); return; }
   try {
-    fgProc = spawn('python', ['-u', FG_PY, String(process.pid)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    fgProc = spawn(resolvePython(), ['-u', FG_PY, String(process.pid)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     let buf = '';
     fgProc.stdout.on('data', (d) => {
       buf += d.toString();
@@ -523,7 +558,7 @@ ipcMain.on('drag-start', (e, pr) => {
   // 兜底：万一松手事件丢了（光标一瞬间跑出窗口），用 Win32 左键状态判断已经抬起 → 停止跟随
   try {
     const code = "import ctypes,time,sys\nu=ctypes.windll.user32\ntime.sleep(0.12)\nwhile u.GetAsyncKeyState(1)&0x8000: time.sleep(0.02)\nsys.stdout.write('up')";
-    const w = spawn('python', ['-c', code], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const w = spawn(resolvePython(), ['-c', code], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     w.stdout.on('data', () => {
       if (drag) { clearInterval(drag.timer); drag = null; log('drag watch end'); maybeHideAfterDrag(); }
     });
@@ -672,6 +707,7 @@ app.whenReady().then(() => {
   } catch (err) {
     log('[engine 启动失败]', err && (err.stack || err.message));
   }
+  log('python', resolvePython());
   startBlurHelper();
   createWindow();
   log('window created', JSON.stringify(win.getBounds()));
