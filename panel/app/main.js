@@ -415,6 +415,7 @@ function createWindow() {
   win.once('ready-to-show', () => {
     winReady = true;
     win.showInactive();
+    blurCmd('toolwin ' + winHwnd());
     if (fgOn) win.setIgnoreMouseEvents(false);
     else setBgHidden(true);
   });

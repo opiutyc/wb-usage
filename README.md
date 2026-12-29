@@ -109,6 +109,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 - **模糊为什么只留在卡片上**：Win10 accent 模糊作用于整个窗口矩形、不认圆角；但会跟随 `SetWindowRgn` 裁剪，所以前端每帧上报卡片与胶囊的矩形，主进程换算成物理像素设成「卡片圆角 ∪ 胶囊圆角」区域，区域外点击自然穿透。
 - **隐藏为什么用 `setOpacity(0)` 而不是 `hide()`**：`hide()/show()`、把窗口移出屏幕、设为 owned window 三种「消失再回来」之后，实测 Chromium 会吞掉真实鼠标的 `pointerdown`，只来 `pointerup`，胶囊就点不开了。透明度的方式不改可见性 / 位置 / 尺寸，输入链路正常。
 - **点不动时的自愈**：页面检测到「只有 `pointerup`、没有 `pointerdown`」就通知主进程；第一次先软复位，15 秒内第二次直接 `app.relaunch()`。
+- **任务栏为什么偶尔冒出一个条**：Electron 的 `skipTaskbar` 只是在当前任务栏里删掉这一项，窗口本身没有 tool-window 标记；一旦 `explorer.exe` 重启、任务栏重建，它就会重新被列出来（点它的关闭还会把面板一起关掉）。所以 `blurwin.py` 额外给窗口设了 `WS_EX_TOOLWINDOW`，任务栏重建也会跳过它。
 - **动画**：`@keyframes` 分两段——胶囊先横向伸展（与纵向弹出并行），卡片高度按 cubic-bezier 弹出（小幅过冲 + 阻尼回弹），文字稍晚淡入；收起是反向且更快。
 
 ## 卸载

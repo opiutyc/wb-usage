@@ -41,6 +41,37 @@ _swca.restype = ctypes.c_int
 _hwnd = None
 _last_rgn = None
 
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_APPWINDOW = 0x00040000
+SWP_FLAGS = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020  # NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED
+
+_get_long = user32.GetWindowLongPtrW
+_get_long.restype = ctypes.c_ssize_t
+_get_long.argtypes = [wt.HWND, ctypes.c_int]
+_set_long = user32.SetWindowLongPtrW
+_set_long.restype = ctypes.c_ssize_t
+_set_long.argtypes = [wt.HWND, ctypes.c_int, ctypes.c_ssize_t]
+_set_pos = user32.SetWindowPos
+_set_pos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int,
+                     ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+
+
+def do_toolwin():
+    """WS_EX_TOOLWINDOW keeps the window out of the taskbar for good.
+
+    Electron's skipTaskbar only removes the taskbar tab of the current shell;
+    when explorer.exe restarts (rebuilding the taskbar) the tab comes back.
+    A tool-window style survives that rebuild and is skipped by the taskbar.
+    """
+    if _hwnd is None:
+        return
+    ex = _get_long(_hwnd, GWL_EXSTYLE)
+    new = (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW
+    if new != ex:
+        _set_long(_hwnd, GWL_EXSTYLE, new)
+        _set_pos(_hwnd, None, 0, 0, 0, 0, SWP_FLAGS)
+
 
 def do_blur(state, color):
     ap = ACCENTPOLICY()
@@ -78,6 +109,11 @@ def main():
             if cmd == 'hwnd':
                 _hwnd = int(p[1])
                 _last_rgn = None
+                do_toolwin()
+            elif cmd == 'toolwin':
+                if len(p) > 1:
+                    _hwnd = int(p[1])
+                do_toolwin()
             elif cmd == 'blur':
                 h = int(p[1])
                 state = int(p[2])
@@ -85,6 +121,7 @@ def main():
                 if _hwnd != h:
                     _hwnd = h
                     _last_rgn = None
+                do_toolwin()
                 do_blur(state, color)
             elif cmd == 'rgn':
                 if _hwnd is None:
