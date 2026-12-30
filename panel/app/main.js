@@ -276,7 +276,10 @@ function startFgWatch() {
         const line = buf.slice(0, i).trim();
         buf = buf.slice(i + 1);
         if (line === '1') applyForeground(true);
-        else if (line === '0') applyForeground(false);
+        else if (line.startsWith('0')) {
+          log('fg lost:', line.slice(1).trim());
+          applyForeground(false);
+        }
       }
     });
     fgProc.on('error', (e) => { log('fgwatch spawn err', e && e.message); fgProc = null; });

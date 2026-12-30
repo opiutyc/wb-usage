@@ -1,7 +1,10 @@
 """Foreground watcher for the usage panel.
 
 Prints "1" when the foreground window belongs to WorkBuddy (the main app, not
-this panel) or to the panel process itself, "0" otherwise. Only prints on change.
+this panel) or to the panel process itself, "0 <who>" otherwise (who = exe name
+of the foreground app + window title, for panel.log). Only prints on change.
+"0" is emitted only after the foreground has been away for ~0.35s, so a quick
+focus blip (tooltip, taskbar click) does not hide the capsule.
 
 Usage:  python -u fgwatch.py <panel_pid>
 """
@@ -41,9 +44,33 @@ def proc_path(pid):
         kernel32.CloseHandle(h)
 
 
+def fg_info(fg, pid):
+    """Describe the foreground window for the log: exe basename + title."""
+    exe = ''
+    path = proc_path(pid)
+    if path:
+        exe = path.replace('\\', '/').rsplit('/', 1)[-1]
+    title = ''
+    try:
+        buf = ctypes.create_unicode_buffer(80)
+        user32.GetWindowTextW(fg, buf, 80)
+        title = buf.value.strip()
+    except Exception:
+        pass
+    if title:
+        return '%s pid=%d "%s"' % (exe or '?', pid, title[:40])
+    return '%s pid=%d' % (exe or '?', pid)
+
+
+def emit(line):
+    sys.stdout.write(line + '\n')
+    sys.stdout.flush()
+
+
 def main():
     own_pid = int(sys.argv[1]) if len(sys.argv) > 1 else -1
     last = None
+    off_since = None
     while True:
         fg = user32.GetForegroundWindow()
         pid = wt.DWORD(0)
@@ -51,10 +78,18 @@ def main():
             user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
         path = proc_path(pid.value).lower()
         on = (pid.value == own_pid) or (path.endswith('workbuddy-app.exe') and 'wb-usage' not in path)
-        if on != last:
-            last = on
-            sys.stdout.write('1\n' if on else '0\n')
-            sys.stdout.flush()
+        now = time.time()
+        if on:
+            off_since = None
+            if last is not True:
+                last = True
+                emit('1')
+        elif last is not False:
+            if off_since is None:
+                off_since = now
+            if now - off_since >= 0.35:
+                last = False
+                emit('0 ' + fg_info(fg, pid.value))
         time.sleep(0.15)
     return 0
 
