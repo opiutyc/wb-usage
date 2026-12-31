@@ -73,6 +73,20 @@ def do_toolwin():
         _set_pos(_hwnd, None, 0, 0, 0, 0, SWP_FLAGS)
 
 
+def do_ontop():
+    """Re-assert the topmost z-band (not just the WS_EX_TOPMOST flag).
+
+    Shell actions (Win+D / show desktop, sleep/resume, other topmost apps) can
+    leave a window with WS_EX_TOPMOST still set but sitting below normal
+    windows in the z-order. Calling SetWindowPos(HWND_TOPMOST) again puts it
+    back into the topmost band. SWP_NOACTIVATE keeps focus where it is.
+    """
+    if _hwnd is None:
+        return
+    _set_pos(_hwnd, ctypes.c_void_p(-1), 0, 0, 0, 0,
+             0x0001 | 0x0002 | 0x0010)  # NOSIZE | NOMOVE | NOACTIVATE
+
+
 def do_blur(state, color):
     ap = ACCENTPOLICY()
     ap.AccentState = state
@@ -132,6 +146,8 @@ def main():
                     continue
                 _last_rgn = sig
                 do_rgn(vals)
+            elif cmd == 'ontop':
+                do_ontop()
             elif cmd == 'rgnclear':
                 if _hwnd is not None:
                     user32.SetWindowRgn(_hwnd, None, True)

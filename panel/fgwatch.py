@@ -26,6 +26,9 @@ kernel32.CloseHandle.argtypes = [wt.HANDLE]
 kernel32.CloseHandle.restype = wt.BOOL
 user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 user32.GetWindowThreadProcessId.restype = wt.DWORD
+user32.GetForegroundWindow.restype = wt.HWND
+user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+user32.GetWindowTextW.restype = ctypes.c_int
 
 
 def proc_path(pid):
@@ -68,28 +71,37 @@ def emit(line):
 
 
 def main():
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
     own_pid = int(sys.argv[1]) if len(sys.argv) > 1 else -1
     last = None
     off_since = None
     while True:
-        fg = user32.GetForegroundWindow()
-        pid = wt.DWORD(0)
-        if fg:
-            user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
-        path = proc_path(pid.value).lower()
-        on = (pid.value == own_pid) or (path.endswith('workbuddy-app.exe') and 'wb-usage' not in path)
-        now = time.time()
-        if on:
-            off_since = None
-            if last is not True:
-                last = True
-                emit('1')
-        elif last is not False:
-            if off_since is None:
-                off_since = now
-            if now - off_since >= 0.35:
-                last = False
-                emit('0 ' + fg_info(fg, pid.value))
+        try:
+            fg = user32.GetForegroundWindow()
+            pid = wt.DWORD(0)
+            if fg:
+                user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+            path = proc_path(pid.value).lower()
+            on = (pid.value == own_pid) or (path.endswith('workbuddy-app.exe') and 'wb-usage' not in path)
+            now = time.time()
+            if on:
+                off_since = None
+                if last is not True:
+                    last = True
+                    emit('1')
+            elif last is not False:
+                if off_since is None:
+                    off_since = now
+                if now - off_since >= 0.35:
+                    last = False
+                    emit('0 ' + fg_info(fg, pid.value))
+        except Exception:
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            sys.stderr.flush()
         time.sleep(0.15)
     return 0
 

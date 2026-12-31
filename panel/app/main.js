@@ -182,7 +182,9 @@ ipcMain.on('dbg', (e, m) => log('dbg', String(m).slice(0, 200)));
 const RECOVER_FILE = path.join(PANEL_DIR, 'panel-recover.ts');
 let deadClickTimes = [];
 
+let quitting = false;
 function quitHelpers() {
+  quitting = true;
   try { blurCmd('quit'); } catch (e) {}
   try { if (fgProc) fgProc.kill(); } catch (e) {}
 }
@@ -242,6 +244,7 @@ function setBgHidden(hide) {
     win.setOpacity(1);
     // 不再用 ignoreMouseEvents 转发：窗口区域（SetWindowRgn）之外自然穿透，区域之内直接命中
     win.setIgnoreMouseEvents(false);
+    keepOnTop();
     log('fg show');
   }
 }
@@ -264,10 +267,19 @@ function maybeHideAfterDrag() {
   setBgHidden(true);
 }
 
+let fgRestartTimer = null;
+function scheduleFgRestart() {
+  if (quitting || fgRestartTimer) return;
+  fgRestartTimer = setTimeout(() => {
+    fgRestartTimer = null;
+    if (!quitting && !fgProc) { log('fgwatch restart'); startFgWatch(); }
+  }, 1500);
+}
+
 function startFgWatch() {
   if (!fs.existsSync(FG_PY)) { log('fgwatch missing'); return; }
   try {
-    fgProc = spawn(resolvePython(), ['-u', FG_PY, String(process.pid)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    fgProc = spawn(resolvePython(), ['-u', FG_PY, String(process.pid)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let buf = '';
     fgProc.stdout.on('data', (d) => {
       buf += d.toString();
@@ -282,12 +294,30 @@ function startFgWatch() {
         }
       }
     });
-    fgProc.on('error', (e) => { log('fgwatch spawn err', e && e.message); fgProc = null; });
-    fgProc.on('exit', () => { fgProc = null; });
+    fgProc.stderr.on('data', (d) => log('fgwatch err', String(d).trim().slice(0, 300)));
+    fgProc.on('error', (e) => { log('fgwatch spawn err', e && e.message); fgProc = null; scheduleFgRestart(); });
+    fgProc.on('exit', (code, signal) => {
+      log('fgwatch exit code=' + code + ' signal=' + signal);
+      fgProc = null;
+      scheduleFgRestart();
+    });
   } catch (e) {
     log('fgwatch err', e && e.message);
+    scheduleFgRestart();
   }
 }
+
+// ---------- 保持顶置（z-order 守护）----------
+// 遇到 Win+D/显示桌面、睡眠唤醒、其他置顶窗口等，窗口可能还带着 WS_EX_TOPMOST
+// 标志却掉出了置顶 z 序（实测：z 序排到普通窗口后面，被别的窗口盖住 = 看起来"消失"）。
+// 定时用 blurwin 的 ontop 重新 SetWindowPos(HWND_TOPMOST)，不抢焦点。
+function keepOnTop() {
+  if (!win || win.isDestroyed() || !winReady) return;
+  if (!blurCmd('ontop')) {
+    try { win.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {}
+  }
+}
+let keepTopTimer = null;
 
 // ---------- 跟随「WorkBuddy 当前选中的会话」----------
 // WorkBuddy 渲染层每 ≈5s 往 ~/.workbuddy/logs/renderer.log 写心跳：
@@ -454,6 +484,7 @@ function createWindow() {
     winReady = true;
     win.showInactive();
     blurCmd('toolwin ' + winHwnd());
+    keepOnTop();
     if (fgOn) win.setIgnoreMouseEvents(false);
     else setBgHidden(true);
   });
@@ -715,6 +746,7 @@ app.whenReady().then(() => {
   createWindow();
   log('window created', JSON.stringify(win.getBounds()));
   startFgWatch();
+  keepTopTimer = setInterval(keepOnTop, 8000);
 });
 
 app.on('will-quit', () => {

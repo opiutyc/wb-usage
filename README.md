@@ -19,7 +19,7 @@
 - **自动跟随当前选中的会话**：读 `~/.workbuddy/logs/renderer.log` 心跳里的 `currentConversationId`（约 5 秒延迟）；标题右侧 `▾` 可手动挑最近 40 个会话，顶部「自动跟随当前会话」可切回
 - **拖动**：胶囊拖到任意位置（松手记住）；展开状态下按住胶囊也能拖，拖到屏幕顶端附近自动改为向下展开，贴边时卡片高度自动缩短；双击胶囊复位
 - **毛玻璃**：展开时调用 Win10 背景模糊（`SetWindowCompositionAttribute`，BLURBEHIND），并用 `SetWindowRgn` 把窗口裁成「卡片 ∪ 胶囊」的圆角形状，模糊不会溢出到圆角外；鼠标在形状之外直接穿透
-- **只在 WorkBuddy 在前台时显示**：`fgwatch.py` 每 150ms 查一次前台窗口，切走就隐藏，切回恢复
+- **只在 WorkBuddy 在前台时显示**：`fgwatch.py` 每 150ms 查一次前台窗口，离开持续 0.35s 才隐藏（防瞬切闪烁），切回恢复；隐藏时 `panel.log` 记 `fg lost: <进程> pid=<n> "<标题>"`。fgwatch 异常退出会被主进程自动拉起并记 `fgwatch exit/restart`
 - **动画**：横向展开 + 纵向弹出 + 文字淡入，收起动画镜像；参数都在 `panel/app/panel.html` 的 CSS 里
 - **输入自愈**：偶发点胶囊没反应（Chromium 输入状态卡死）时，自动检测并重启自己
 - 登录后通过启动文件夹里的 `wb-usage-panel.vbs` 自动拉起（`setup.ps1` 生成，可跳过）
@@ -121,6 +121,7 @@ schtasks /Create /F /SC MINUTE /MO 10 /TN "wb-usage-watchdog" /TR "wscript.exe \
 - **隐藏为什么用 `setOpacity(0)` 而不是 `hide()`**：`hide()/show()`、把窗口移出屏幕、设为 owned window 三种「消失再回来」之后，实测 Chromium 会吞掉真实鼠标的 `pointerdown`，只来 `pointerup`，胶囊就点不开了。透明度的方式不改可见性 / 位置 / 尺寸，输入链路正常。
 - **点不动时的自愈**：页面检测到「只有 `pointerup`、没有 `pointerdown`」就通知主进程；第一次先软复位，15 秒内第二次直接 `app.relaunch()`。
 - **任务栏为什么偶尔冒出一个条**：Electron 的 `skipTaskbar` 只是在当前任务栏里删掉这一项，窗口本身没有 tool-window 标记；一旦 `explorer.exe` 重启、任务栏重建，它就会重新被列出来（点它的关闭还会把面板一起关掉）。所以 `blurwin.py` 额外给窗口设了 `WS_EX_TOOLWINDOW`，任务栏重建也会跳过它。
+- **置顶也会掉队**：窗口可能还带着 `WS_EX_TOPMOST` 标志，却已经不在置顶 z 序里（实测见过：z 序掉到二三十个普通窗口后面，被别的窗口完全盖住，看起来像"消失了"）。所以主进程每 8 秒让 `blurwin.py` 发一次 `ontop`（`SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE)`）重新置顶，切回前台时也补一次；不抢焦点。
 - **动画**：`@keyframes` 分两段——胶囊先横向伸展（与纵向弹出并行），卡片高度按 cubic-bezier 弹出（小幅过冲 + 阻尼回弹），文字稍晚淡入；收起是反向且更快。
 
 ## 卸载
