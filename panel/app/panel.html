@@ -10,7 +10,7 @@
   #wbu-wrap{position:fixed;right:6px;bottom:6px;z-index:2147483000;
     font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
     font-size:12px;line-height:1.55;color:#1d1d1f;user-select:none;-webkit-user-select:none;text-align:right}
-  /* 展开时：窗口 348 宽，胶囊在四角之一 */
+  /* 展开时：窗口 308 宽，胶囊在四角之一 */
   body.expanded #wbu-wrap{right:0;bottom:8px}
   body.expanded.topmode #wbu-wrap{top:8px;bottom:auto}
   body.expanded.leftmode #wbu-wrap{right:auto;left:0}
@@ -22,7 +22,7 @@
   #wbu-pill:hover{box-shadow:0 3px 14px rgba(0,0,0,.18)}
   #wbu-dot{width:6px;height:6px;border-radius:50%;background:#34c759;flex:none}
   #wbu-dot.stale{background:#c7c7cc}
-  #wbu-bar{width:1px;height:11px;background:rgba(0,0,0,.12)}
+  .wbu-bar{width:1px;height:11px;background:rgba(0,0,0,.12)}
   #wbu-card{display:block;position:absolute;right:0;bottom:100%;width:308px;margin-bottom:8px;padding:0;border-radius:14px;
     background:linear-gradient(155deg,rgba(255,255,255,.74) 0%,rgba(238,247,255,.66) 46%,rgba(206,231,255,.60) 100%);border:1px solid transparent;border-top-color:rgba(255,255,255,.08);text-align:left;
     box-shadow:0 10px 34px rgba(0,0,0,.2),inset 0 1.5px 0 rgba(255,255,255,.62),inset 0 -1px 0 rgba(255,255,255,.1);
@@ -79,7 +79,7 @@
   @media (prefers-color-scheme:dark){
     #wbu-pill,#wbu-card{background:linear-gradient(155deg,rgba(52,64,84,.94) 0%,rgba(32,44,62,.92) 55%,rgba(20,30,46,.92) 100%);border-color:rgba(120,170,255,.24);border-top-color:rgba(160,200,255,.42);color:#f2f2f7;box-shadow:0 10px 34px rgba(0,0,0,.5),inset 0 1.5px 0 rgba(255,255,255,.2),inset 0 -1px 0 rgba(255,255,255,.05)}
     #wbu-wrap.open #wbu-card{border-color:rgba(120,170,255,.24);border-top-color:rgba(160,200,255,.42)}
-    #wbu-bar{background:rgba(255,255,255,.18)}
+    .wbu-bar{background:rgba(255,255,255,.18)}
     .wbu-sec{border-top-color:rgba(255,255,255,.09);color:#9a9aa0}
     .wbu-r .k{color:#9a9aa0}
     #wbu-sub{color:#8e8e93}
@@ -136,9 +136,9 @@
   <div id="wbu-pill">
     <i id="wbu-dot"></i>
     <span id="wbu-p1">—</span>
-    <i id="wbu-bar"></i>
+    <i class="wbu-bar"></i>
     <span id="wbu-p2">—</span>
-    <i id="wbu-bar"></i>
+    <i class="wbu-bar"></i>
     <span id="wbu-p3">—</span>
   </div>
 </div>
@@ -567,6 +567,7 @@
   };
 
   ipc.on('state', function (e, payload) { window.__wbUsageSet(payload); });
+  ipc.on('resend-rgn', function () { lastRgnSig = ''; pushRgn(); });
   ipc.on('anchor', function (e, a) {
     if (!a) return;
     if (a.reset) {
@@ -579,6 +580,8 @@
       lastSig = '';
       renderNow();
       updateScrollbar();
+      lastRgnSig = '';
+      pushRgn(); // 复位后补发折叠态的胶囊区域（展开态复位时主进程清过窗口区域）
       return;
     }
     if (typeof a.top === 'boolean') {

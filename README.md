@@ -47,7 +47,7 @@ panel/runtime/WorkBuddy-app.exe  ← setup.ps1 从本机 WorkBuddy 复制并打�
 - `engine.js`：纯 Node，无第三方依赖。解析日志并聚合，`fs.watch` 事件驱动 + 80ms debounce，30 秒一次兜底对齐；增量读取（记录文件偏移）
 - `panel/app/main.js`：Electron 主进程。窗口 / 拖动 / 展开布局 / 模糊裁剪 / 焦点跟随 / 退出与复位 / 点击死锁自愈
 - `panel/app/panel.html`：界面、动画与渲染，自定义滚动条
-- `panel/blurwin.py`：常驻助手，Win32 API 做模糊与 `SetWindowRgn`
+- `panel/blurwin.py`：常驻助手，Win32 API 做模糊、`SetWindowRgn` 裁剪、`HWND_TOPMOST` 置顶守护；异常退出会被主进程 2 秒后重拉，并重新绑定 hwnd、恢复展开态模糊、让页面补发窗口区域
 - `panel/fgwatch.py`：前台窗口监视
 
 ## 目录结构
@@ -103,6 +103,12 @@ schtasks /Create /F /SC MINUTE /MO 10 /TN "wb-usage-watchdog" /TR "wscript.exe \
 `watchdog.vbs` 只按完整路径核对 `panel\runtime\WorkBuddy-app.exe` 是否在跑，不在就隐藏启动，不做别的。
 
 > `panel/runtime` 是 WorkBuddy 的 Electron 运行时副本，版权不属于本项目，**不在仓库里**，也不要再分发。
+
+## 调试
+
+- `WB_PANEL_DEBUG_PORT=9339` 启动面板会打开 Chromium 调试端口（`http://127.0.0.1:9339/json`），可用 CDP 脚本驱动点击做回归测试（展开/收起/拖动/双击复位）
+- `panel/panel.log` 只增不减，启动时超过 2MB 会滚到 `panel.log.1`；日志里 `fg lost:` 记录是谁抢了前台、`fgwatch/blur helper exit/restart` 记录助手进程生死
+- 辅助脚本路径可用 `WB_PANEL_PYTHON` 指定；引擎日志/数据库路径可用 `WB_LOG_ROOT` / `WB_DB` 覆盖
 
 ## 已知限制
 

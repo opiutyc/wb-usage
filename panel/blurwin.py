@@ -1,10 +1,13 @@
-"""Win10 blur + window-shape helper (persistent daemon).
+"""Win10 blur + window-shape + z-order helper (persistent daemon).
 
 Run:  python -u blurwin.py --daemon
 Commands on stdin (one per line):
+  hwnd <hwnd>                   bind to a window and mark it as tool window (no taskbar tab)
+  toolwin [hwnd]                set WS_EX_TOOLWINDOW / clear WS_EX_APPWINDOW
   blur <hwnd> <state> <color>   state 3 = BLURBEHIND, 0 = off; color = 0xAABBGGRR
   rgn <n> x1 y1 x2 y2 r ...     union of n round rects (physical px, window-relative)
   rgnclear                      remove window region (crisp rectangular window)
+  ontop                         re-assert HWND_TOPMOST (restore lost topmost z-band, no focus steal)
   quit
 
 Why the region: Win10 accent blur covers the WHOLE window rectangle and does not

@@ -17,6 +17,13 @@ function log() {
       Array.prototype.slice.call(arguments).map(String).join(' ') + '\n');
   } catch (e) {}
 }
+// panel.log 只增不减：启动时超过 2MB 就滚一份 panel.log.1（覆盖旧的），避免无限长
+try {
+  if (fs.statSync(LOG_FILE).size > 2 * 1024 * 1024) {
+    try { fs.unlinkSync(LOG_FILE + '.1'); } catch (e) {}
+    fs.renameSync(LOG_FILE, LOG_FILE + '.1');
+  }
+} catch (e) {}
 process.on('uncaughtException', (e) => log('[uncaught]', e && (e.stack || e.message)));
 process.on('unhandledRejection', (e) => log('[rejection]', e && (e.stack || e.message)));
 if (process.env.WB_PANEL_DEBUG_PORT) {
@@ -37,7 +44,6 @@ const CH = 46;         // 折叠时窗口高
 const EW = 308;        // 展开时窗口宽（= 卡片宽，贴合避免模糊框外露）
 const PAD_LR = 0;      // 展开时左右内边距（胶囊贴卡片右/左缘）
 const PAD_TB = 8;      // 展开时上下内边距
-const PILL_H = 32;
 const CARD_MAX = 680;  // 卡片最大高度（实测内容 679px，刚好不露空隙）
 const EXPAND_PAD = 56; // 展开窗口 = 卡片高 + 8(上) + 32(胶囊) + 8(间距) + 8(下)
 
@@ -58,6 +64,19 @@ function clamp(v, lo, hi) {
 function workAreaForRect(x, y, w, h) {
   return screen.getDisplayMatching({ x: Math.round(x), y: Math.round(y), width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) }).workArea;
 }
+// 胶囊在窗口内的矩形（DIP）+ 窗口 bounds → 胶囊的屏幕矩形
+function pillToScreen(b, pr) {
+  return {
+    left: b.x + pr.left,
+    top: b.y + pr.top,
+    right: b.x + pr.left + pr.width,
+    bottom: b.y + pr.top + pr.height,
+  };
+}
+// 窗口当前应有的尺寸（折叠 / 展开）
+function targetSize() {
+  return expanded ? { w: EW, h: expandedH } : { w: CW, h: CH };
+}
 function defaultState() {
   const d = screen.getPrimaryDisplay().workArea;
   return { x: Math.round(d.x + d.width - CW - 12), y: Math.round(d.y + d.height - CH - 12) };
@@ -77,6 +96,7 @@ function saveState(st) {
 // 模糊只在"展开"时开；Win10 的模糊作用于整个窗口矩形，所以再用 SetWindowRgn 把窗口
 // 裁成"卡片 ∪ 胶囊"的形状（页面每帧把卡片/胶囊的矩形发过来），顶边缝隙和圆角外不再漏模糊。
 let blurProc = null;
+let blurRestartTimer = null;
 
 // ---------- Python 解释器定位 ----------
 // 从计划任务等"干净"环境启动时，PATH 里往往只有 WindowsApps 的 python 占位符（或干脆没有），
@@ -113,15 +133,38 @@ function resolvePython() {
   return PY_EXE;
 }
 
+function scheduleBlurRestart() {
+  if (quitting || blurRestartTimer || !fs.existsSync(BLUR_PY)) return;
+  blurRestartTimer = setTimeout(() => {
+    blurRestartTimer = null;
+    if (quitting || blurProc) return;
+    log('blur helper restart');
+    startBlurHelper();
+    // 新助手是空状态：重新绑定 hwnd、恢复当前展开态模糊，并让页面补发一次窗口区域
+    const h = winHwnd();
+    if (h) {
+      blurCmd('hwnd ' + h);
+      blurCmd('toolwin ' + h);
+      if (expanded) setBlur(true);
+      try { if (win && !win.isDestroyed() && win.webContents) win.webContents.send('resend-rgn'); } catch (e) {}
+    }
+  }, 2000);
+}
+
 function startBlurHelper() {
   if (!fs.existsSync(BLUR_PY)) { log('blur helper missing'); return; }
   try {
     blurProc = spawn(resolvePython(), ['-u', BLUR_PY, '--daemon'], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
     blurProc.stderr.on('data', (d) => log('blur helper err', String(d).trim().slice(0, 200)));
-    blurProc.on('error', (e) => { log('blur helper spawn err', e && e.message); blurProc = null; });
-    blurProc.on('exit', () => { blurProc = null; });
+    blurProc.on('error', (e) => { log('blur helper spawn err', e && e.message); blurProc = null; scheduleBlurRestart(); });
+    blurProc.on('exit', (code, signal) => {
+      log('blur helper exit code=' + code + ' signal=' + signal);
+      blurProc = null;
+      scheduleBlurRestart();
+    });
   } catch (e) {
     log('blur helper err', e && e.message);
+    scheduleBlurRestart();
   }
 }
 
@@ -498,10 +541,9 @@ function createWindow() {
     if (!win || win.isDestroyed()) return;
     if (Date.now() - selfMoveTs < 150) return;
     const b = win.getBounds();
-    const wantW = expanded ? EW : CW;
-    const wantH = expanded ? expandedH : CH;
-    if (Math.abs(b.width - wantW) > 2 || Math.abs(b.height - wantH) > 2) {
-      log('external resize', b.width, b.height, '-> restore', wantW, wantH);
+    const sz = targetSize();
+    if (Math.abs(b.width - sz.w) > 2 || Math.abs(b.height - sz.h) > 2) {
+      log('external resize', b.width, b.height, '-> restore', sz.w, sz.h);
       restoreBounds();
     }
   });
@@ -525,8 +567,9 @@ function setWinBounds(x, y, w, h) {
 function restoreBounds() {
   if (!win || win.isDestroyed()) return;
   const b = win.getBounds();
-  const wantW = expanded ? EW : CW;
-  const wantH = expanded ? expandedH : CH;
+  const sz = targetSize();
+  const wantW = sz.w;
+  const wantH = sz.h;
   const wa = workAreaForRect(b.x + b.width / 2, b.y + b.height / 2, 1, 1);
   const nx = clamp(b.x, wa.x, wa.x + wa.width - wantW);
   const ny = clamp(b.y, wa.y, wa.y + wa.height - wantH);
@@ -545,18 +588,14 @@ ipcMain.on('drag-start', (e, pr) => {
   // 展开状态下拖动：记住胶囊当前的屏幕矩形（之后按光标位移平移它，再重新布局）
   let ps0 = null;
   if (expanded && pr && Number.isFinite(pr.width)) {
-    ps0 = {
-      left: b.x + pr.left,
-      top: b.y + pr.top,
-      right: b.x + pr.left + pr.width,
-      bottom: b.y + pr.top + pr.height,
-    };
+    ps0 = pillToScreen(b, pr);
   }
   // 重要：每帧必须连宽高一起给（setBounds），绝不能用 setPosition。
   // 125% 缩放下 setPosition 只改位置、内部会按当前物理宽折算 DIP 再向上取整写回，
   // 每调一次宽高就涨 1px，拖动 1 秒窗口能胖 60px（就是"模糊框越拖越大/浮窗越跑越大"的根源）。
-  const dw = expanded ? EW : CW;
-  const dh = expanded ? expandedH : CH;
+  const sz = targetSize();
+  const dw = sz.w;
+  const dh = sz.h;
   drag = {
     cx: c.x, cy: c.y, wx: b.x, wy: b.y, ps0: ps0, last: null,
     timer: setInterval(() => {
@@ -623,12 +662,7 @@ function layoutFromPill(ps) {
 
 // 给定窗口当前位置与胶囊在窗口内的矩形，算出展开后窗口应该摆在哪
 function computeExpanded(bounds, pr) {
-  return layoutFromPill({
-    left: bounds.x + pr.left,
-    top: bounds.y + pr.top,
-    right: bounds.x + pr.left + pr.width,
-    bottom: bounds.y + pr.top + pr.height,
-  });
+  return layoutFromPill(pillToScreen(bounds, pr));
 }
 
 ipcMain.on('drag-end', (e, pr) => {
@@ -689,12 +723,7 @@ ipcMain.handle('collapse', (e, payload) => {
   const b = win.getBounds();
   const pr = payload && payload.pill;
   if (!pr) return { ok: false };
-  const ps = {
-    left: b.x + pr.left,
-    top: b.y + pr.top,
-    right: b.x + pr.left + pr.width,
-    bottom: b.y + pr.top + pr.height,
-  };
+  const ps = pillToScreen(b, pr);
   const wa = workAreaForRect(ps.left, ps.top, pr.width, pr.height);
   let nx = Math.round(clamp(ps.right + 6 - CW, wa.x, wa.x + wa.width - CW));
   let ny = Math.round(clamp(ps.bottom + 6 - CH, wa.y, wa.y + wa.height - CH));
@@ -712,9 +741,11 @@ function resetPos() {
   const st = defaultState();
   st.x = Math.round(clamp(st.x, d.x, d.x + d.width - CW));
   st.y = Math.round(clamp(st.y, d.y, d.y + d.height - CH));
+  const wasExpanded = expanded;
   expanded = false;
   setWinBounds(st.x, st.y, CW, CH);
-  setBlur(false);
+  // 折叠态复位时不要再 rgnclear：会把胶囊的窗口区域清掉，而页面因矩形签名没变不会再补发
+  if (wasExpanded) setBlur(false);
   saveState(st);
   win.webContents.send('anchor', { reset: true });
 }
