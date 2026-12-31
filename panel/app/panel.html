@@ -406,6 +406,8 @@
     });
     document.addEventListener('pointermove', function (e) {
       if (!down) return;
+      // 松手事件丢失兜底：移动事件的 buttons 里已经没有左键（说明早已松开）→ 当作结束拖动
+      if (started && (e.buttons & 1) === 0) { end(); return; }
       if (!started && Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) >= 5) {
         started = true;
         window.__wbDragging = true;

@@ -581,10 +581,7 @@ ipcMain.on('drag-start', (e, pr) => {
   if (!win || win.isDestroyed()) return;
   const c = screen.getCursorScreenPoint();
   const b = win.getBounds();
-  if (drag) {
-    clearInterval(drag.timer);
-    if (drag.watch) { try { drag.watch.kill(); } catch (e) {} }
-  }
+  if (drag) clearInterval(drag.timer);
   // 展开状态下拖动：记住胶囊当前的屏幕矩形（之后按光标位移平移它，再重新布局）
   let ps0 = null;
   if (expanded && pr && Number.isFinite(pr.width)) {
@@ -626,18 +623,12 @@ ipcMain.on('drag-start', (e, pr) => {
         width: dw, height: dh,
       });
     }, 16),
-    watch: null,
   };
-  // 兜底：万一松手事件丢了（光标一瞬间跑出窗口），用 Win32 左键状态判断已经抬起 → 停止跟随
-  try {
-    const code = "import ctypes,time,sys\nu=ctypes.windll.user32\ntime.sleep(0.12)\nwhile u.GetAsyncKeyState(1)&0x8000: time.sleep(0.02)\nsys.stdout.write('up')";
-    const w = spawn(resolvePython(), ['-c', code], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
-    w.stdout.on('data', () => {
-      if (drag) { clearInterval(drag.timer); drag = null; log('drag watch end'); maybeHideAfterDrag(); }
-    });
-    w.on('error', () => {});
-    if (drag) drag.watch = w;
-  } catch (e) {}
+  // 松手兜底不再用 python + GetAsyncKeyState：WorkBuddy 以管理员身份运行时是高完整性进程，
+  // 面板由计划任务/启动文件夹启动时是普通权限（中完整性），UIPI 会让低权限进程在
+  // 高权限窗口处于前台时 GetAsyncKeyState 恒返回 0 → 看门狗 0.1 秒后就误判松手、把拖动掐断（实测）。
+  // 现在由页面兜底：pointerup / pointercancel 正常结束；pointermove 里若 buttons 已不含左键
+  // （说明松手事件丢了）也会补发 drag-end。
 });
 
 // 给定胶囊在屏幕上的矩形（DIP），算出展开窗口应该摆在哪：向上/向下、向左/向右、卡片多高
@@ -669,7 +660,6 @@ ipcMain.on('drag-end', (e, pr) => {
   if (!drag) return;
   const dl = drag.last || null;
   clearInterval(drag.timer);
-  if (drag.watch) { try { drag.watch.kill(); } catch (err) {} }
   drag = null;
   if (!win || win.isDestroyed()) return;
   if (expanded) {

@@ -123,6 +123,7 @@ schtasks /Create /F /SC MINUTE /MO 10 /TN "wb-usage-watchdog" /TR "wscript.exe \
 - **为什么不注入官方窗口**：5.14.1 把远程调试端口锁在开发模式里，强行改环境变量风险大且每次更新易碎。独立窗口 + 复制运行时，对官方进程零侵入。
 - **事件驱动而非轮询**：日志是追加写的，`fs.watch` 当天目录 + 80ms 去抖足够；再配 30 秒一次兜底对齐（防丢失事件）。空闲时几乎不占 CPU。
 - **拖动只能 `setBounds(x, y, 固定宽, 固定高)`，不能 `setPosition`**：125% 缩放下 `setPosition` 每次调用会把窗口宽高各涨 1px，拖一秒窗口就能从 308×736 长到 521×955。
+- **拖动松手兜底不能用 `GetAsyncKeyState`**：如果 WorkBuddy 以管理员身份运行（高完整性进程），而面板由计划任务/启动文件夹以普通权限拉起（中完整性），UIPI 会让低权限辅助进程在高权限窗口处于前台时一直读到"左键没按"——早期用 python 看门狗查左键状态，结果拖动 0.1 秒就被误判松手掐断。现在由页面负责：`pointerup`/`pointercancel` 结束拖动，`pointermove` 里发现 `e.buttons` 已不含左键（松手事件丢失）也补发 `drag-end`。
 - **模糊为什么只留在卡片上**：Win10 accent 模糊作用于整个窗口矩形、不认圆角；但会跟随 `SetWindowRgn` 裁剪，所以前端每帧上报卡片与胶囊的矩形，主进程换算成物理像素设成「卡片圆角 ∪ 胶囊圆角」区域，区域外点击自然穿透。
 - **隐藏为什么用 `setOpacity(0)` 而不是 `hide()`**：`hide()/show()`、把窗口移出屏幕、设为 owned window 三种「消失再回来」之后，实测 Chromium 会吞掉真实鼠标的 `pointerdown`，只来 `pointerup`，胶囊就点不开了。透明度的方式不改可见性 / 位置 / 尺寸，输入链路正常。
 - **点不动时的自愈**：页面检测到「只有 `pointerup`、没有 `pointerdown`」就通知主进程；第一次先软复位，15 秒内第二次直接 `app.relaunch()`。
